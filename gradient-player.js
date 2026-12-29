@@ -1,6 +1,6 @@
 // NAME: Gradient Player
 // AUTHOR: okiseme
-// VERSION: 1.0.0
+// VERSION: 1.0.1
 // DESCRIPTION: A full-window player with the whole album cover, its colors, a waveform and the queue.
 // Icons: Phosphor 2.1.1 (MIT), and Spotify's own for lyrics and Mix. Font: Figtree (OFL).
 
@@ -1145,10 +1145,18 @@
 
   (function start() {
     if (!Spicetify?.Player?.origin || !Spicetify.Platform?.ConnectAPI || !Spicetify.Playbar?.Button || !Spicetify.showNotification || !Spicetify.LocalStorage) { setTimeout(start, 300); return; }
-    const key = new Spicetify.Playbar.Button("Gradient Player", icon("waveform", 16).replace("<svg", `<svg style="display: block"`), () => {
+    const key = new Spicetify.Playbar.Button("Gradient Player", icon("waveform", 16), () => {
       if (view) return view.close();
       open(() => { key.active = false; });
       key.active = !!view;
     });
+    // Spicetify's own styling for this button no longer matches Spotify's buttons
+    key.element.classList.add("gradient-key");
+    const look = document.createElement("style");
+    look.textContent = `button.gradient-key { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: rgba(255, 255, 255, .7); cursor: pointer; }
+button.gradient-key svg { display: block; }
+button.gradient-key:hover { color: #fff; }
+button.gradient-key.main-genericButton-buttonActive { color: var(--spice-button, #1ed760); }`;
+    document.head.append(look);
   })();
 })();
