@@ -54,7 +54,7 @@ iwr -useb "https://raw.githubusercontent.com/daviidpaark/gradient-player/main/in
 curl -fsSL "https://raw.githubusercontent.com/daviidpaark/gradient-player/main/install.sh" | bash
 ```
 
-The script downloads `gradient-player.js` into Spicetify's `Extensions` folder, registers it in `config-xpui.ini` and runs `spicetify apply`. Restart Spotify if it was already open. To update, run the installer again.
+The script downloads `gradient-player.js` into Spicetify's `Extensions` folder, registers it in `config-xpui.ini` and runs `spicetify apply`, which restarts Spotify. To update, run the installer again.
 
 ## Uninstall
 
