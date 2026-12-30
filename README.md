@@ -5,13 +5,14 @@ A [Spicetify](https://spicetify.app) extension that adds a full-window player to
 ## Features
 
 - **Colors from the cover**: The background blends the cover's own colors, and the controls take its accent color. Text stays readable on any cover.
-- **Waveform seek bar**: Drawn from Spotify's own analysis of the song, with small marks where its sections begin. Click or drag anywhere to seek.
+- **Waveform seek bar**: Drawn from Spotify's own analysis of the song, with small marks where it estimates that sections begin, and the other song's color where Mix blends two songs. Click or drag anywhere to seek.
 - **Queue**: Shows what plays next, or the full track list when you play an album. Click a song to jump to it. Its **⋯** button, or a right-click, offers Play next, Remove from queue, and the pages of its artists and album. The playlist it plays from is named above the list; click the name to open it.
 - **Lyrics**: Spotify's lyrics, scrolling with the song. Click a line to jump there. Songs without lyrics show the queue instead.
 - **Minimal mode**: Click the cover to keep only the cover, the song and the controls, with the previous and next songs around them, the lyrics below if you turn them on, and a visualizer that pulses with the beat.
-- **Mix**: Turns Spotify's Mix (blending songs into each other) on or off for the playlist that is playing. The button is next to the volume slider and appears only where Spotify offers Mix. On a playlist of your own, Mix is saved to the playlist, so everyone who opens it gets it; on any other playlist it only changes your view.
+- **Mix**: Turns Spotify's Mix (blending songs into each other) on or off for the playlist that is playing. While two songs blend, their covers and colors melt into each other too. The button is next to the volume slider and appears only where Spotify offers Mix. On a playlist of your own, Mix is saved to the playlist, so everyone who opens it gets it; on any other playlist it only changes your view.
 - **The rest of the player**: Shuffle, repeat, volume, devices, and an optional heart.
-- **Window dragging**: Drag the window by the top of the player, as in Spotify itself.
+- **Full screen**: The button next to Close fills the whole screen. Press Esc to leave.
+- **Window**: The window's own buttons are hidden while the player is open and come back when it closes. Drag the window by the top of the player, as in Spotify itself.
 
 ## Settings
 
@@ -24,6 +25,7 @@ Open the **⋯** menu next to the volume slider.
 | Section marks | Shown, Hidden |
 | Lyrics | Shown, Hidden |
 | Heart | Hidden, Shown |
+| Full-width volume (hides the small buttons) | Off, On |
 | Visualizer (minimal mode) | Glow, Waves, Standing bars, Centered bars, Off |
 | Beat pulse (minimal mode) | On, Off |
 

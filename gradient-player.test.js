@@ -1,7 +1,7 @@
 // node --test gradient-player.test.js
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { swatches, palette, contrast, mix, position, played, measure, listen, sections, pulse, readLyrics, lineAt, readMix, songList, songOptions, queueCall, grip, playingFrom, hsv, readSettings } = require("./gradient-player.js");
+const { swatches, palette, contrast, mix, position, played, measure, listen, sections, blends, runsOut, melt, pulse, readLyrics, lineAt, readMix, songList, songOptions, queueCall, grip, playingFrom, hsv, readSettings } = require("./gradient-player.js");
 
 const pixels = (...parts) => Uint8ClampedArray.from(parts.flatMap(([c, n]) => Array.from({ length: n }, () => [...c, 255]).flat()));
 const WHITE = [255, 255, 255];
@@ -20,9 +20,9 @@ test("text and accents stay readable on every background", () => {
   }
 });
 test("settings start at their defaults and ignore values that don't exist", () => {
-  const defaults = { back: "both", bar: "live", marks: "on", lyrics: "on", heart: "off", visual: "glow", beat: "on" };
+  const defaults = { back: "both", bar: "live", marks: "on", lyrics: "on", heart: "off", wide: "off", visual: "glow", beat: "on" };
   for (const text of [null, "", "broken", "null", '{"bar":"zigzag","visual":"toString"}']) assert.deepEqual(readSettings(text), defaults);
-  assert.deepEqual(readSettings('{"heart":"on","visual":"waves"}'), { ...defaults, heart: "on", visual: "waves" });
+  assert.deepEqual(readSettings('{"heart":"on","wide":"on","visual":"waves"}'), { ...defaults, heart: "on", wide: "on", visual: "waves" });
 });
 test("a two-colour cover gives two different accents, a grey one stays grey", () => {
   const two = palette(swatches(pixels([[230, 90, 60], 60], [[40, 90, 220], 40])));
@@ -60,6 +60,33 @@ test("a song that Mix leaves early shows only the part that plays", () => {
   assert.equal(played(sound, 200400), 1);
   assert.equal(played(sound, 0), 1);
 });
+test("a blend is marked at the start of the new song, and where the song before leaves early", () => {
+  const song = (fades) => ({ name: "Song", metadata: Object.fromEntries(Object.entries(fades).map(([k, v]) => [`audio.${k}`, String(v)])) });
+  const first = song({ fade_out_start_time: 100000, fade_out_duration: 5000 }), second = song({ fade_overlap: 5000, fade_in_start_time: 1000, fade_out_start_time: 200000 });
+  const none = { into: null, out: null };
+  assert.deepEqual(blends({ item: first, duration: 100000, nextItems: [{ uri: "spotify:delimiter" }, second] }), { into: null, out: [0.95, 1] });
+  assert.deepEqual(blends({ item: first, duration: 100000, nextItems: [second], repeat: 2 }), none);
+  assert.deepEqual(blends({ item: first, duration: 110000, nextItems: [second] }), none);
+  assert.deepEqual(blends({ item: second, duration: 200000, nextItems: [] }, true), { into: [0.005, 0.03], out: null });
+  assert.deepEqual(blends({ item: second, duration: 200000, nextItems: [] }, false), none);
+  assert.deepEqual(blends({ item: song({}), duration: 100000, nextItems: [song({})] }, true), none);
+  assert.deepEqual(blends({}, true), none);
+});
+test("covers and colours melt for as long as a blend still lasts, and for the usual time without one", () => {
+  const at = (positionAsOfTimestamp, overlap = 7000) => ({ item: { metadata: { "audio.fade_overlap": String(overlap), "audio.fade_in_start_time": "4000" } }, duration: 200000, timestamp: 0, positionAsOfTimestamp });
+  assert.equal(Math.round(melt(at(4000), true, 500)), 6500);
+  assert.equal(melt(at(4000), false, 0), 2000);
+  assert.equal(melt(at(10900), true, 0), 2000);
+  assert.equal(melt(at(60000), true, 0), 2000);
+  assert.equal(melt(at(4000, 60000), true, 0), 20000);
+});
+test("a song only counts as flowing into the next when it was at its end", () => {
+  const at = (positionAsOfTimestamp, more) => runsOut({ item: {}, timestamp: 0, positionAsOfTimestamp, duration: 100000, ...more }, 500);
+  assert.equal(at(98500), true);
+  assert.equal(at(50000), false);
+  assert.equal(at(99000, { isPaused: true }), false);
+  assert.equal(runsOut(null, 0), false);
+});
 test("listening follows the loudness and notes at that moment", () => {
   const only = Array(12).fill(0); only[3] = 1;
   const m = measure({ track: { duration: 3 }, segments: [segment(0, -30), segment(1, -5, only), segment(2, -30)] });
@@ -68,7 +95,7 @@ test("listening follows the loudness and notes at that moment", () => {
   assert.ok(at(99).every((v) => v >= 0 && v <= 1));
 });
 test("section marks leave out the start, doubtful changes and near doubles", () => {
-  const list = [[0, 1], [1, 0.9], [20, 0.6], [21, 0.9], [50, 0.1], [70, 0.3], [99, 1]].map(([start, confidence]) => ({ start, confidence }));
+  const list = [[0, 1], [1, 0.9], [20, 0.6], [21, 0.9], [50, 0.1], [60, 0.49], [70, 0.5], [99, 1]].map(([start, confidence]) => ({ start, confidence }));
   assert.deepEqual(sections(list, 100), [0.21, 0.7]);
   assert.deepEqual(sections(undefined, 100), []);
 });

@@ -1,6 +1,6 @@
 // NAME: Gradient Player
 // AUTHOR: okiseme
-// VERSION: 1.0.1
+// VERSION: 1.0.3
 // DESCRIPTION: A full-window player with the whole album cover, its colors, a waveform and the queue.
 // Icons: Phosphor 2.1.1 (MIT), and Spotify's own for lyrics and Mix. Font: Figtree (OFL).
 
@@ -95,6 +95,25 @@
   }
   // How much of the song gets played: Mix leaves it early for the next one.
   const played = (sound, duration) => (duration > 0 ? clamp(duration / 1000 / sound.length, 0.01, 1) : 1);
+  // The parts of the seek bar where songs blend, as shares of it. Spotify moves on to the next song as a blend starts, so the
+  // blend itself plays early in the new song, and the song before only ends sooner. `flowed` says the song before ran into
+  // this one: Spotify names a blend for songs that were started by hand too.
+  function blends(state, flowed) {
+    const now = state.item?.metadata ?? {}, next = state.nextItems?.find((x) => x?.name)?.metadata, length = state.duration, ms = (meta, key) => Number(meta?.[`audio.${key}`]) || 0;
+    const share = (from, time) => [clamp(from / length, 0, 1), clamp((from + time) / length, 0, 1)];
+    if (!(length > 0)) return { into: null, out: null };
+    const came = flowed ? ms(now, "fade_overlap") : 0, goes = state.repeat === 2 || Math.abs(ms(now, "fade_out_start_time") - length) > 1000 ? 0 : ms(next, "fade_overlap");
+    return { into: came ? share(ms(now, "fade_in_start_time"), came) : null, out: goes ? share(length - goes, goes) : null };
+  }
+  // Whether the song was playing its last moments, so the one after it wasn't picked by hand.
+  const runsOut = (state, now) => !!state?.item && !state.isPaused && state.duration - position(state, now) < 1500;
+  // How long, in ms, the cover and colours take to change with the song: as long as a blend still lasts, or the usual time,
+  // which is the Plexamp skin's too.
+  const CHANGE = 2000;
+  function melt(state, flowed, now) {
+    const { into } = blends(state, flowed), left = into ? into[1] * state.duration - position(state, now) : 0;
+    return clamp(left, CHANGE, 20000);
+  }
   function measure(analysis) {
     const segments = analysis?.segments;
     if (!segments?.length) return null;
@@ -130,7 +149,7 @@
     const kept = [];
     for (const { start, confidence } of [...(list ?? [])].sort((a, b) => b.confidence - a.confidence)) {
       const at = start / length;
-      if (confidence >= 0.2 && at > 0.02 && at < 0.98 && kept.every((x) => Math.abs(x - at) > 0.025)) kept.push(at);
+      if (confidence >= 0.5 && at > 0.02 && at < 0.98 && kept.every((x) => Math.abs(x - at) > 0.025)) kept.push(at);
     }
     return kept.sort((a, b) => a - b);
   }
@@ -241,6 +260,7 @@
     { key: "marks", label: "Section marks", options: { on: "Shown", off: "Hidden" } },
     { key: "lyrics", label: "Lyrics", options: { on: "Shown", off: "Hidden" } },
     { key: "heart", label: "Heart", options: { off: "Hidden", on: "Shown" } },
+    { key: "wide", label: "Full-width volume", options: { off: "Off", on: "On" } },
     { key: "visual", label: "Visualizer", group: "Minimal mode (click the cover)", options: { glow: "Glow", waves: "Waves", standing: "Standing bars", centred: "Centered bars", off: "Off" } },
     { key: "beat", label: "Beat pulse", options: { on: "On", off: "Off" } }
   ];
@@ -251,7 +271,7 @@
     return Object.fromEntries(SETTINGS.map(({ key, options }) => [key, Object.hasOwn(options, saved[key]) ? saved[key] : Object.keys(options)[0]]));
   }
 
-  if (typeof module !== "undefined") { module.exports = { readSettings, swatches, palette, contrast, mix, position, played, measure, listen, sections, pulse, readLyrics, lineAt, readMix, songList, songOptions, queueCall, grip, playingFrom, hsv, rgb }; return; }
+  if (typeof module !== "undefined") { module.exports = { readSettings, swatches, palette, contrast, mix, position, played, measure, listen, sections, blends, runsOut, melt, pulse, readLyrics, lineAt, readMix, songList, songOptions, queueCall, grip, playingFrom, hsv, rgb }; return; }
 
   // ---- The view ----
   const P = {
@@ -268,6 +288,8 @@
     heart: "M178,40c-20.65,0-38.73,8.88-50,23.89C116.73,48.88,98.65,40,78,40a62.07,62.07,0,0,0-62,62c0,70,103.79,126.66,108.21,129a8,8,0,0,0,7.58,0C136.21,228.66,240,172,240,102A62.07,62.07,0,0,0,178,40ZM128,214.8C109.74,204.16,32,155.69,32,102A46.06,46.06,0,0,1,78,56c19.45,0,35.78,10.36,42.6,27a8,8,0,0,0,14.8,0c6.82-16.67,23.15-27,42.6-27a46.06,46.06,0,0,1,46,46C224,155.61,146.24,204.15,128,214.8Z",
     saved: "M240,102c0,70-103.79,126.66-108.21,129a8,8,0,0,1-7.58,0C119.79,228.66,16,172,16,102A62.07,62.07,0,0,1,78,40c20.65,0,38.73,8.88,50,23.89C139.27,48.88,157.35,40,178,40A62.07,62.07,0,0,1,240,102Z",
     devices: "M224,72H208V64a24,24,0,0,0-24-24H40A24,24,0,0,0,16,64v96a24,24,0,0,0,24,24H152v8a24,24,0,0,0,24,24h48a24,24,0,0,0,24-24V96A24,24,0,0,0,224,72Zm8,120a8,8,0,0,1-8,8H176a8,8,0,0,1-8-8V96a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8Zm-96,16a8,8,0,0,1-8,8H88a8,8,0,0,1,0-16h40A8,8,0,0,1,136,208Zm80-96a8,8,0,0,1-8,8H192a8,8,0,0,1,0-16h16A8,8,0,0,1,216,112Z",
+    whole: "M220,48V88a12,12,0,0,1-24,0V60H168a12,12,0,0,1,0-24h40A12,12,0,0,1,220,48ZM88,196H60V168a12,12,0,0,0-24,0v40a12,12,0,0,0,12,12H88a12,12,0,0,0,0-24Zm120-40a12,12,0,0,0-12,12v28H168a12,12,0,0,0,0,24h40a12,12,0,0,0,12-12V168A12,12,0,0,0,208,156ZM88,36H48A12,12,0,0,0,36,48V88a12,12,0,0,0,24,0V60H88a12,12,0,0,0,0-24Z",
+    unwhole: "M148,96V48a12,12,0,0,1,24,0V84h36a12,12,0,0,1,0,24H160A12,12,0,0,1,148,96ZM96,148H48a12,12,0,0,0,0,24H84v36a12,12,0,0,0,24,0V160A12,12,0,0,0,96,148Zm112,0H160a12,12,0,0,0-12,12v48a12,12,0,0,0,24,0V172h36a12,12,0,0,0,0-24ZM96,36A12,12,0,0,0,84,48V84H48a12,12,0,0,0,0,24H96a12,12,0,0,0,12-12V48A12,12,0,0,0,96,36Z",
     check: "M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z",
     more: "M144,128a16,16,0,1,1-16-16A16,16,0,0,1,144,128ZM60,112a16,16,0,1,0,16,16A16,16,0,0,0,60,112Zm136,0a16,16,0,1,0,16,16A16,16,0,0,0,196,112Z",
     note: "M212.92,17.71a7.89,7.89,0,0,0-6.86-1.46l-128,32A8,8,0,0,0,72,56V166.1A36,36,0,1,0,88,196V102.25l112-28V134.1A36,36,0,1,0,216,164V24A8,8,0,0,0,212.92,17.71Z",
@@ -287,7 +309,7 @@
     <div class="g-side"><button type="button" class="g-cover" data-act="minimal" aria-label="Minimal mode"></button></div>
     <div class="g-panel">
       <section class="g-full">
-        <div class="g-head"><div class="g-words"><button type="button" class="g-title g-line" data-act="album"><span></span></button><button type="button" class="g-artist g-line" data-act="artist"><span></span></button><button type="button" class="g-album g-line" data-act="album"><span></span></button></div>${button("close", "Close", icon("close", 22), "g-close")}</div>
+        <div class="g-head"><div class="g-words"><button type="button" class="g-title g-line" data-act="album"><span></span></button><button type="button" class="g-artist g-line" data-act="artist"><span></span></button><button type="button" class="g-album g-line" data-act="album"><span></span></button></div>${button("whole", "Full screen", `<span class="g-to-whole">${icon("whole", 20)}</span><span class="g-from-whole">${icon("unwhole", 20)}</span>`)}${button("close", "Close", icon("close", 22), "g-close")}</div>
         ${seekBar}
         <div class="g-times"><span class="g-time"></span><span class="g-quality"><i></i>Lossless</span><span class="g-length"></span></div>
         <div class="g-transport">${button("shuffle", "Shuffle", icon("shuffle", 18), "g-mode")}${button("prev", "Previous", icon("prev", 21))}${play(22)}${button("next", "Next", icon("next", 21))}${button("repeat", "Repeat", `<span class="g-all">${icon("repeat", 18)}</span><span class="g-one">${icon("one", 18)}</span>`, "g-mode")}</div>
@@ -307,7 +329,7 @@
     </div>`;
   const CSS = `
 @property --g-acc { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
-#gradient-view { --ink: #fff; --mut: rgba(255,255,255,.82); --key: rgba(255,255,255,.68); --pan: rgba(255,255,255,.12); position: fixed; inset: 0; z-index: 100; display: flex; overflow: hidden; background: #0c0d12; color: var(--ink); font-family: Figtree, var(--encore-body-font-stack, system-ui), sans-serif; font-size: 14px; line-height: 18px; outline: none; user-select: none; transition: --g-acc .6s; animation: g-in .25s ease-out; }
+#gradient-view { --ink: #fff; --mut: rgba(255,255,255,.82); --key: rgba(255,255,255,.68); --pan: rgba(255,255,255,.12); position: fixed; inset: 0; z-index: 100; display: flex; overflow: hidden; background: #0c0d12; color: var(--ink); font-family: Figtree, var(--encore-body-font-stack, system-ui), sans-serif; font-size: 14px; line-height: 18px; outline: none; user-select: none; transition: --g-acc var(--melt, .6s) ease-in-out; animation: g-in .25s ease-out; }
 @keyframes g-in { from { opacity: 0; } }
 #gradient-view.g-out { opacity: 0; transition: opacity .18s; }
 #gradient-view :is(button, input) { font: inherit; color: inherit; margin: 0; }
@@ -329,15 +351,15 @@
 #gradient-view .g-cover::after { content: ""; position: absolute; inset: 0; background: #fff; opacity: 0; transition: opacity .15s; }
 #gradient-view .g-cover:hover::after { opacity: .07; }
 .g-blank { display: flex; align-items: center; justify-content: center; background: #1c1f2a; color: #8a90a0; }
-.g-drag { position: absolute; left: 0; right: 134px; top: 0; height: 60px; z-index: 1; -webkit-app-region: drag; } /* as tall as Spotify's own, clear of the window's buttons */
+.g-drag { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--edge) - 4px); z-index: 1; -webkit-app-region: drag; } /* ends where the buttons start */
 .g-panel { position: relative; flex: 1; min-width: 0; }
 .g-panel section { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; transition: opacity .18s, visibility 0s; }
-.g-full { padding: var(--top) 36px 0; }
+.g-full { padding: 36px 36px 0; }
 .g-min { padding: 48px 44px 10vh; justify-content: center; opacity: 0; visibility: hidden; }
 .g-minimal .g-full { opacity: 0; visibility: hidden; transition: opacity .16s, visibility 0s .16s !important; }
 .g-minimal .g-min { opacity: 1; visibility: visible; transition: opacity .2s .14s, visibility 0s .14s !important; }
 #gradient-view:not(.g-minimal) .g-full { transition-delay: .14s; }
-.g-head { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 14px; }
+.g-head { position: relative; display: flex; align-items: flex-start; gap: 4px; margin-bottom: 14px; }
 .g-words { flex: 1; min-width: 0; display: block; }
 #gradient-view .g-line { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; }
 .g-line span { display: inline-block; }
@@ -349,9 +371,11 @@
 #gradient-view .g-line:not(:disabled):hover span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 #gradient-view .g-line:disabled { opacity: 1; }
 #gradient-view .g-key { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; position: relative; color: var(--key); transition: transform .12s, color .12s; }
-#gradient-view .g-key:not(:disabled):hover { transform: scale(1.12); color: #fff; }
-#gradient-view .g-key:not(:disabled):active { transform: scale(.88); }
-#gradient-view .g-close { margin: -4px -11px 0 0; }
+#gradient-view .g-key:not(:disabled):hover { transform: scale(1.08); color: #fff; }
+#gradient-view .g-key:not(:disabled):active { transform: scale(.86); }
+#gradient-view .g-head .g-key { margin-top: -4px; }
+#gradient-view .g-head .g-close { margin-right: -11px; }
+.g-whole :is(.g-drag, .g-to-whole), #gradient-view:not(.g-whole) .g-from-whole { display: none; }
 #gradient-view .g-play, #gradient-view .g-play:hover { width: 48px; height: 48px; border-radius: 50%; background: var(--g-acc); color: #0c0d12 !important; }
 .g-playing .g-if-paused, #gradient-view:not(.g-playing) .g-if-playing { display: none; }
 #gradient-view .g-play:not(:disabled):hover { filter: brightness(1.12); }
@@ -371,7 +395,8 @@
 #gradient-view .g-tools .g-key { width: 40px; }
 #gradient-view .g-tools .g-key:first-child { width: 32px; margin-left: -7px; margin-right: 4px; }
 #gradient-view .g-tools .g-last { margin-right: -10px; }
-#gradient-view:not(.g-hearts) .g-heart { display: none; }
+#gradient-view:not(.g-hearts) .g-heart, .g-wide .g-tools .g-key:not(:first-child) { display: none !important; }
+#gradient-view.g-wide .g-volume { margin-right: 0; }
 .g-saved, .g-silent { display: none; }
 .g-liked .g-saved, .g-mute .g-silent { display: block; color: var(--g-acc); }
 .g-liked .g-unsaved, .g-mute .g-loud { display: none; }
@@ -419,7 +444,7 @@
 #gradient-view .g-item .g-row.g-now { background: var(--pan); }
 .g-row.g-now :is(.g-name, .g-number) { color: var(--g-acc); }
 .g-tracks .g-row { height: 44px !important; }
-.g-row.g-played > * { opacity: .62; }
+.g-row.g-played > * { opacity: .55; }
 .g-number { width: 28px; text-align: center; font-size: 15px; font-weight: 600; color: var(--mut); flex: none; }
 .g-thumb { flex: none; width: 40px; height: 40px; border-radius: 4px; background: #1c1f2a center / cover; }
 .g-name, .g-by, .g-label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -428,7 +453,7 @@
 .g-row > span:last-child { color: var(--mut); font-variant-numeric: tabular-nums; transition: opacity .15s; }
 #gradient-view .g-card { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 460px; height: 56px; padding: 0 12px 0 8px; border-radius: 12px; background: var(--pan); flex: none; }
 #gradient-view .g-card:hover { background: rgba(255,255,255,.18); }
-.g-card .g-label { font-size: 12px; line-height: 15px; font-weight: 600; color: var(--mut); }
+.g-card .g-label { font-size: 11px; line-height: 14px; font-weight: 600; color: var(--mut); }
 .g-card .g-name { font-size: 14px; line-height: 18px; font-weight: 700; }
 .g-card .g-by { font-size: 12px; line-height: 16px; }
 .g-big { margin-top: 24px; font-size: 38px; line-height: 46px; font-weight: 700; text-wrap: balance; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: none; }
@@ -444,7 +469,7 @@
 .g-keys { height: 48px; margin-bottom: 26px; gap: 12px; }
 #gradient-view .g-keys .g-play { width: 44px; height: 44px; }
 .g-tall { flex-direction: column; }
-.g-tall .g-side { margin: 68px 0 0; }
+.g-tall .g-side { margin: var(--edge) 0 0; }
 .g-tall .g-panel { width: 100%; max-width: 640px; align-self: center; }
 .g-tall .g-full { padding: 16px 24px 0; }
 .g-tall .g-min { padding: 16px 24px 24px; }
@@ -524,6 +549,8 @@
   const STORE = "gradient:settings";
   const TAB = "gradient:tab", SINGING = "gradient:singing"; // what the normal view's list and minimal mode show
   let view = null;
+  // Windows draws the window's buttons over the page, so Spotify has to hide them itself.
+  const windowButtons = (shown) => Spicetify.Platform.NativeAPI?.setWindowButtonsVisibility?.(shown)?.catch((e) => console.error("[Gradient]", e));
   function open(onClose) {
     const player = Spicetify.Player, origin = player.origin;
     if (view || !origin?._state?.item) { if (!view) Spicetify.showNotification("Nothing is playing"); return; }
@@ -546,24 +573,42 @@
     let state = null, song = null, coverUrl = null, sound = null, songs = null, listKey = "", volume = -1, before = 1, second = -1;
     let beat = 0, dirty = true, drawn = 0, frameId = 0, switched = 0, homeAt = 0, scrolledAt = 0, louderTimer = 0, soundTimer = 0, volumeFrame = 0;
     const set = readSettings(Spicetify.LocalStorage.get(STORE));
-    let swatch = PLAIN, small = "", tint = { from: palette(PLAIN), to: palette(PLAIN), t: 1 }, span = [0, 1], room = 0;
+    let flowed = false, swatch = PLAIN, small = "", tint = { from: palette(PLAIN), to: palette(PLAIN), t: 1, time: 600 }, span = [0, 1], room = 0;
     const notes = new Float32Array(12), band = new Float32Array(12);
 
     // ---- Song ----
-    function paint() {
+    function paint(time) {
       const colour = palette(swatch, set.back), el = document.createElement("div"); el.className = "g-wash";
       el.style.background = `linear-gradient(${cssColor(colour.bg)}, ${cssColor(colour.bg2)})`;
       if (small && (set.back === "both" || set.back === "blur")) { const i = document.createElement("i"); i.style.backgroundImage = `url("${small}")`; el.append(i); }
-      fade(back, el);
-      tint = { from: tintNow(), to: colour, t: 0 };
+      fade(back, el, time);
+      tint = { from: tintNow(), to: colour, t: 0, time: time || 600 };
+      root.style.setProperty("--melt", `${tint.time}ms`);
       root.style.setProperty("--g-acc", cssColor(colour.acc));
     }
-    function fade(host, el) {
+    function fade(host, el, time) {
       const first = !host.firstChild;
       host.append(el);
       if (first) return;
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 800, easing: "ease-in-out" }).finished
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: time || 800, easing: "ease-in-out" }).finished
         .then(() => { while (host.firstChild && host.firstChild !== el && el.parentNode === host) host.firstChild.remove(); }, () => {});
+    }
+    // The accents of the songs on either side, for the parts of the seek bar where they blend.
+    const accents = { into: null, out: null };
+    function accentOf(side) {
+      if (side.back !== set.back) { side.back = set.back; side.acc = palette(side.swatch, set.back).acc; }
+      return side.acc;
+    }
+    function findAccents() {
+      const { into, out } = blends(state, flowed), sides = { into: into && state.previousItems?.at(-1), out: out && state.nextItems?.find((x) => x?.name) };
+      for (const [side, item] of Object.entries(sides)) {
+        const url = item ? art(item, "xlarge") : "";
+        if (accents[side]?.url === url) continue;
+        accents[side] = { url, swatch: colours.get(url) ?? null };
+        if (!url || accents[side].swatch) continue;
+        const mine = accents[side];
+        loadImage(url).then((img) => { mine.swatch = coloursOf(img, url); dirty = true; }, () => { /* the blend stays unmarked */ });
+      }
     }
     async function showCover(item) {
       const url = art(item, "xlarge");
@@ -575,8 +620,9 @@
       swatch = img ? coloursOf(img, url) : PLAIN; small = img ? art(item, "small") : "";
       let el = img;
       if (!el) { el = document.createElement("div"); el.className = "g-blank"; el.innerHTML = icon("note", 96); }
-      fade(cover, el);
-      paint();
+      const time = cover.firstChild ? melt(state, flowed, Date.now()) : 0; // nothing to change from as the player opens
+      fade(cover, el, time);
+      paint(time);
       const large = url.replace("ab67616d0000b273", "ab67616d000082c1");
       if (img && large !== url && cover.clientWidth * devicePixelRatio > 700) {
         try { const big = await loadImage(large); if (coverUrl === url && img.isConnected) img.src = big.src; } catch { /* no larger copy */ }
@@ -796,12 +842,13 @@
 
     // ---- State ----
     function sync(next) {
+      const over = runsOut(state, Date.now());
       state = next;
       const item = next.item;
       if (!item) return close();
       const changed = (item.uid || "") + item.uri !== song?.id;
       root.classList.toggle("g-playing", !next.isPaused);
-      if (changed) { song = { id: (item.uid || "") + item.uri, uri: item.uri }; showSong(item); }
+      if (changed) { flowed = over && !!song && next.previousItems?.at(-1)?.uri === song.uri; song = { id: (item.uid || "") + item.uri, uri: item.uri }; showSong(item); }
       if (changed) root.classList.toggle("g-liked", player.getHeart());
       if ((next.context?.uri ?? "") !== place) { place = next.context?.uri ?? ""; findBlend(place); }
       showFrom();
@@ -817,6 +864,7 @@
       $$(".g-length").forEach((el) => { el.textContent = clock(next.duration); });
       bars.forEach(({ el }) => el.setAttribute("aria-valuemax", Math.round(next.duration / 1000)));
       showList(changed);
+      findAccents();
       dirty = true;
     }
     function syncVolume(v) {
@@ -843,13 +891,32 @@
       g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, full);
       const at = state.duration ? progress() / state.duration : 0, share = sound ? played(sound, state.duration) : 1;
       const lit = (end) => { const x = g.createLinearGradient(0, 0, Math.max(end, 1), 0); x.addColorStop(0, cssColor(colour.acc2)); x.addColorStop(1, cssColor(colour.acc)); return x; };
-      let idle = "rgba(255,255,255,.28)";
+      const zones = blends(state, flowed), least = 20 / w; // a few seconds of a long song would hardly show
+      const sides = [["into", 0, 1], ["out", 1, 0]].filter(([side]) => zones[side] && accents[side]?.swatch).map(([side, near, far]) => { // from the other song's end of it to this one's
+        const from = zones[side][near], to = zones[side][far], way = to < from ? -1 : 1;
+        return { from, to: clamp(from + way * Math.max(Math.abs(to - from), least), 0, 1), acc: accentOf(accents[side]) };
+      });
+      let idle = "rgba(255,255,255,.24)";
       const shape = (x, y, a, b) => { g.beginPath(); g.roundRect(x, y, a, b, Math.min(a, b) / 2); g.fill(); };
       if (bar.over !== null) { // lit up to the pointer, where a click would land
         idle = g.createLinearGradient(0, 0, w, 0);
-        for (const [x, a] of [[0, 0.6], [bar.over, 0.6], [bar.over, 0.28], [1, 0.28]]) idle.addColorStop(x, `rgba(255,255,255,${a})`);
+        for (const [x, a] of [[0, 0.6], [bar.over, 0.6], [bar.over, 0.24], [1, 0.24]]) idle.addColorStop(x, `rgba(255,255,255,${a})`);
         g.fillStyle = "#fff"; shape(clamp(bar.over * w - 1, 0, w - 2), 0, 2, h);
       }
+      const unmixed = idle;
+      if (sides.length && bar.over === null) { // brighter where songs blend, for the colour to show before it plays
+        idle = g.createLinearGradient(0, 0, w, 0);
+        for (const { from, to } of sides) { if (from > 0 && from < 1) idle.addColorStop(from, unmixed); idle.addColorStop(from, "rgba(255,255,255,.9)"); idle.addColorStop(to, unmixed); }
+      }
+      const blendIn = () => {
+        g.globalCompositeOperation = "source-atop";
+        for (const { from, to, acc } of sides) {
+          const x = g.createLinearGradient(from * w, 0, to * w, 0), c = acc.map(Math.round).join(",");
+          x.addColorStop(0, `rgba(${c},1)`); x.addColorStop(0.5, `rgba(${c},.8)`); x.addColorStop(1, `rgba(${c},0)`);
+          g.fillStyle = x; g.fillRect(Math.min(from, to) * w, 0, Math.abs(to - from) * w, h);
+        }
+        g.globalCompositeOperation = "source-over";
+      };
       if (sound && marked) for (const x of sound.marks.map((m) => m / share).filter((m) => m < 0.985)) {
         g.fillStyle = x <= at ? cssColor(colour.acc) : "rgba(255,255,255,.6)";
         shape(x * w - 1.25, set.bar === "line" ? h / 2 + 7 : h + 3, 2.5, 6);
@@ -857,7 +924,7 @@
       if (!sound || set.bar === "line") {
         g.fillStyle = idle; shape(0, h / 2 - 2, w, 4);
         g.fillStyle = lit(at * w); if (at > 0) shape(0, h / 2 - 2, Math.max(4, at * w), 4);
-        return;
+        blendIn(); return;
       }
       if (set.bar === "wave") {
         const tall = (x) => { const k = clamp(x / w * share * BARS - 0.5, 0, BARS - 1), a = Math.floor(k), t = k - a; return Math.max(1, (sound.bars[a] + (sound.bars[Math.min(a + 1, BARS - 1)] - sound.bars[a]) * t * t * (3 - 2 * t)) * h / 2); };
@@ -867,7 +934,7 @@
         for (let x = Math.floor(w); x >= 0; x -= 1) whole.lineTo(x, h / 2 + tall(x));
         g.fillStyle = idle; g.fill(whole);
         g.save(); g.beginPath(); g.rect(0, 0, at * w, h); g.clip(); g.clearRect(0, 0, w, h); g.fillStyle = lit(at * w); g.fill(whole); g.restore();
-        return;
+        blendIn(); return;
       }
       const n = clamp(Math.floor(w / 6), 1, BARS), pitch = w / n, wide = pitch * 0.6, gone = lit(Math.max(at * n, 8) * pitch), live = !state.isPaused;
       for (let i = 0; i < n; i++) {
@@ -877,6 +944,7 @@
         g.fillStyle = idle; shape(x, (h - tall) / 2, wide, tall);
         if (part > 0) { g.globalAlpha = part; g.fillStyle = gone; shape(x, (h - tall) / 2, wide, tall); g.globalAlpha = 1; }
       }
+      blendIn();
     }
     function spread(u, tight) {
       const x = clamp(u, 0, 1) * 11;
@@ -948,9 +1016,15 @@
       dirty = true;
     }
     function applySettings() {
+      const wide = set.wide === "on", box = $(".g-settings"), key = $("[data-act=settings]"), focused = document.activeElement;
+      root.classList.toggle("g-wide", wide);
+      if (wide !== (box.parentNode === $(".g-head"))) { // the volume takes the whole row, so the menu moves up beside Close
+        if (wide) { $(".g-head .g-words").after(key); $(".g-head").append(box); } else { $(".g-devices").before(key); $(".g-devices").after(box); }
+        if (box.contains(focused)) focused.focus({ preventScroll: true });
+      }
       root.classList.toggle("g-hearts", set.heart === "on");
       $$("[data-set]").forEach((el) => { el.value = set[el.dataset.set]; });
-      placeVisual();
+      placeVisual(); placeMenu();
     }
     function placeMenu() { // moves up where the window is too short for it
       const box = $(".g-settings");
@@ -973,7 +1047,7 @@
       const live = !state.isPaused, dt = Math.min((now - drawn) / 1000, 0.1);
       if (now - drawn < 30 || !(live || dirty || tint.t < 1 || now < switched)) return;
       drawn = now; dirty = false;
-      tint.t = Math.min(tint.t + dt / 0.6, 1);
+      tint.t = Math.min(tint.t + dt * 1000 / tint.time, 1);
       if (sound) listen(sound, heard() / 1000, notes); else notes.fill(0.3);
       for (let k = 0; k < 12; k++) band[k] += (notes[k] - band[k]) * (1 - Math.exp(-dt * (notes[k] > band[k] ? 18 : 5)));
       beat = sound && live && set.beat === "on" ? pulse(sound, heard() / 1000) : 0;
@@ -989,7 +1063,7 @@
       const tall = !(W > H || (W >= 640 && W > H * 0.84)), whole = !tall && W - H >= least;
       const size = whole ? H : tall ? Math.min(W - 48, H * 0.46) : Math.min(H - 48, W - least - 24);
       $(".g-panel").style.zoom = scale;
-      root.style.setProperty("--top", `${Math.max(48, 68 / scale)}px`); // below the window's own buttons
+      root.style.setProperty("--edge", `${36 * scale}px`); // the panel's own margin, at its zoom
       root.style.setProperty("--cover", `${Math.floor(size)}px`);
       root.classList.toggle("g-tall", tall); root.classList.toggle("g-framed", !tall && !whole);
       root.classList.toggle("g-short", H / scale < 700 || tall); root.classList.toggle("g-narrow", (W - size) / scale < 460);
@@ -1034,8 +1108,20 @@
       }));
       box.hidden = false;
     }
+    const isWhole = () => !!document.fullscreenElement;
+    function toggleWhole() {
+      if (isWhole()) document.exitFullscreen().catch(() => {});
+      else document.documentElement.requestFullscreen().catch((e) => { console.error("[Gradient]", e); Spicetify.showNotification("Couldn't go full screen", true); }); // the whole page, so Spotify's messages still show
+    }
+    on(document, "fullscreenchange", () => {
+      const whole = isWhole();
+      root.classList.toggle("g-whole", whole);
+      $("[data-act=whole]").setAttribute("aria-label", whole ? "Exit full screen" : "Full screen");
+      windowButtons(false);
+      layout();
+    });
     const acts = {
-      close: () => close(),
+      close: () => close(), whole: toggleWhole,
       toggle: () => player.togglePlay(), next: () => player.next(), prev: () => player.back(),
       shuffle: () => player.toggleShuffle(), repeat: () => player.toggleRepeat(),
       mute: () => player.setVolume(volume > 0 ? 0 : before),
@@ -1120,7 +1206,7 @@
       if (e.key !== "Escape") return;
       e.preventDefault(); e.stopPropagation();
       const shown = $(".g-pop:not([hidden])");
-      if (shown === menu) { const key = $(".g-open .g-more"); closeMenu(); key?.focus({ preventScroll: true }); } else if (shown) shown.hidden = true; else close();
+      if (shown === menu) { const key = $(".g-open .g-more"); closeMenu(); key?.focus({ preventScroll: true }); } else if (shown) shown.hidden = true; else if (isWhole()) { root.focus({ preventScroll: true }); toggleWhole(); } else close();
     }, { capture: true });
 
     function close() {
@@ -1128,6 +1214,8 @@
       view = null;
       cancelAnimationFrame(frameId); cancelAnimationFrame(volumeFrame); clearTimeout(louderTimer); clearTimeout(soundTimer);
       undo.abort(); sized.disconnect();
+      windowButtons(true);
+      if (isWhole()) toggleWhole();
       if (main) main.inert = false;
       root.classList.add("g-out"); setTimeout(() => root.remove(), 180);
       onClose?.();
@@ -1138,6 +1226,7 @@
     if (main) main.inert = true;
     applySettings(); layout(); sync(origin._state);
     if (!view) return;
+    windowButtons(false);
     syncVolume(player.getVolume());
     sized.observe(root); root.focus({ preventScroll: true });
     frameId = requestAnimationFrame(frame);
@@ -1145,6 +1234,7 @@
 
   (function start() {
     if (!Spicetify?.Player?.origin || !Spicetify.Platform?.ConnectAPI || !Spicetify.Playbar?.Button || !Spicetify.showNotification || !Spicetify.LocalStorage) { setTimeout(start, 300); return; }
+    windowButtons(true); // in case the page reloaded with the player open
     const key = new Spicetify.Playbar.Button("Gradient Player", icon("waveform", 16), () => {
       if (view) return view.close();
       open(() => { key.active = false; });
